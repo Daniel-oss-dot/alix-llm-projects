@@ -7,3 +7,33 @@ Do not commit learner information, private conversations, licensed corpora, mode
 weights, or generated training sets here. Put full datasets under the configured
 `ALIX_STORAGE_DIR/datasets`; put generated outputs under its `artifacts` directory.
 Future sample additions should document their schema, provenance, and license.
+
+## Phase 1 knowledge corpus
+
+`knowledge_corpus/` contains original synthetic educational material authored for
+this project: 16 grammar guides, 14 scenario dialogues and 16 IELTS-style practice
+items. These are redistributable project examples, with no learner records,
+licensed textbook excerpts or real exam questions. No separate third-party corpus
+license applies; distribution follows the repository's applicable terms.
+
+Each UTF-8 JSONL line is a `KnowledgeDocument`: `doc_id`, `source_type`, `title`,
+`cefr_level`, `grammar_tags`, `topic_tags`, `content_markdown`, `version_note`.
+Chinese explanations accompany original English examples and practice tasks.
+Four Markdown sections per document yield 184 default chunks. CEFR labels are
+pedagogical difficulty choices, not certified curriculum alignment. Band-oriented
+sample answers illustrate possible development; they are not scored scripts,
+official IELTS endorsements, live/predicted exam content or score guarantees.
+
+The two multi-document topics are AI/education and environmental responsibility.
+Register contrasts explicitly scope contractions to Speaking versus Academic
+Writing, and collective-noun agreement to British versus American usage. Advice
+about medical, banking, travel and housing scenarios teaches communication; actual
+clinical decisions, product terms and legal entitlements require current local
+information. Sample personal stories are fictional and should be replaced with
+learners' own experiences.
+
+The benchmark's fixed prompts and relevant-document labels live in
+`scripts/ingest_and_query_kb.py`. Retrieval uses only query/chunk content and
+metadata; evaluation labels never enter scoring. The small development benchmark
+does not establish unseen-query performance. See the
+[tutor guide](../../projects/tutor_agent/README.md) for metric definition and usage.

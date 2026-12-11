@@ -2,8 +2,9 @@
 
 Python monorepo for an English speaking tutor and a learning-feedback fine-tuning
 pipeline. Phase 0 supplies shared settings, safe storage initialization, request
-tracing, stage timing, and OpenAI-compatible LLM routing. The application and
-training pipelines are planned work, described in their project READMEs.
+tracing, stage timing, and OpenAI-compatible LLM routing. Phase 1 adds a bilingual
+teaching corpus, structure-aware ingestion and hybrid dense/BM25 retrieval with
+reranking. Conversation orchestration and training remain planned work.
 
 ## Quick start
 
@@ -53,6 +54,27 @@ The check exits nonzero on storage/configuration failure or a failed configured
 provider ping. Unconfigured providers are skipped; without `--ping-llm`, no network
 request is made. Unit tests use mock HTTP transports and require no API keys.
 
+## Knowledge retrieval (Phase 1)
+
+The tutor includes 46 original bilingual documents and 184 structured chunks,
+persisted local dense/BM25 indexes, optional Milvus/Elasticsearch server adapters,
+and offline/cloud/lazy Hugging Face embedding and reranking adapters.
+
+```sh
+.venv/bin/python scripts/ingest_and_query_kb.py --offline --run-eval
+.venv/bin/python scripts/ingest_and_query_kb.py --embedder local --reranker lexical \
+  --query '酒店超售怎么用英语投诉' --max-cefr B1 --source-type scenario_dialogue
+.venv/bin/pytest
+.venv/bin/ruff check .
+```
+
+The fixed 20-query offline benchmark achieves document Recall@5 **1.000** (target
+0.85). It includes questions requiring two relevant documents, not just one hit.
+Set storage through `ALIX_STORAGE_DIR` or `--storage-dir`; the mounted-volume guard
+still applies. See the [tutor guide](projects/tutor_agent/README.md) for filter
+semantics, persistence, server adapters, cloud model configuration and evaluation
+limits. Existing environments can use `.venv/bin/` directly without syncing.
+
 ## Shared runtime
 
 ```python
@@ -85,4 +107,5 @@ closing an SDK client also closes an injected HTTP client.
 - [Speaking tutor](projects/tutor_agent/README.md)
 - [Feedback fine-tuning](projects/feedback_finetune/README.md)
 - [Phase 0 contract](specs/phase0_foundation.md)
+- [Phase 1 contract](specs/phase1_knowledge_and_retrieval.md)
 - [Implementation progress](PROGRESS.md)

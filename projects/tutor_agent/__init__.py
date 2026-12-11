@@ -1,1 +1,1 @@
-"""Alix speaking tutor project namespace (implementation follows Phase 0)."""
+"""Alix speaking tutor: bilingual knowledge ingestion and hybrid retrieval."""

@@ -584,8 +584,8 @@ def test_cli_invalid_configuration_does_not_echo_input(monkeypatch, capsys):
 def test_cli_script_runs_as_documented(tmp_path):
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
-        [sys.executable, "scripts/check_env.py"],
-        cwd=root,
+        [sys.executable, str(root / "scripts" / "check_env.py")],
+        cwd=tmp_path,
         env={
             **os.environ,
             "ALIX_STORAGE_DIR": str(tmp_path / "cli-storage"),
