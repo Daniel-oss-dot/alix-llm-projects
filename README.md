@@ -4,7 +4,9 @@ Python monorepo for an English speaking tutor and a learning-feedback fine-tunin
 pipeline. Phase 0 supplies shared settings, safe storage initialization, request
 tracing, stage timing, and OpenAI-compatible LLM routing. Phase 1 adds a bilingual
 teaching corpus, structure-aware ingestion and hybrid dense/BM25 retrieval with
-reranking. Conversation orchestration and training remain planned work.
+reranking. Phase 2 adds LangGraph conversations, adaptive learner profiles, Redis
+session memory, resilient Function Calling tools, an official MCP server and lesson
+reports. Training and the serving API remain planned work.
 
 ## Quick start
 
@@ -75,6 +77,46 @@ still applies. See the [tutor guide](projects/tutor_agent/README.md) for filter
 semantics, persistence, server adapters, cloud model configuration and evaluation
 limits. Existing environments can use `.venv/bin/` directly without syncing.
 
+## Stateful tutor and MCP (Phase 2)
+
+Use the existing virtualenv directly; no dependency sync is needed:
+
+```sh
+.venv/bin/python scripts/run_tutor_demo.py --offline --generate-report
+.venv/bin/python scripts/run_tutor_demo.py --offline --cefr A2 \
+  --message 'Not only 倒装句怎么用' --session-id beginner --generate-report
+.venv/bin/python scripts/run_tutor_demo.py --provider dashscope --generate-report
+.venv/bin/python scripts/run_tutor_demo.py --offline --mcp
+.venv/bin/pytest
+.venv/bin/ruff check .
+```
+
+The default four turns demonstrate colloquial query rewriting, Redis-backed
+follow-ups, expression polishing and an evidence-based refusal. Offline mode
+ignores `.env`, uses local retrieval and in-process fakeredis, and makes no network
+requests or storage directories. `--message` may be repeated for custom lessons.
+Live mode reads the normal settings and supports DashScope, DeepSeek and vLLM;
+configured providers receive lesson content and may charge for requests.
+
+`ALIX_REDIS_URL=fakeredis://` is the default. Use `redis://localhost:6379/0` for
+cross-process sessions, with `ALIX_SESSION_TTL_SECONDS=604800` (seven days).
+fakeredis retains state only for the lifetime of its client/process. Both modes
+store learner profiles and the most recent 40 chat messages while preserving all
+session citation labels. The same learner/session IDs resume live Redis sessions;
+CLI CEFR and weak-tag defaults apply only when creating a profile.
+
+The compiled `StateGraph` rewrites weak recall at most once, verifies evidence,
+then generates or refuses before persisting. Weak grammar tags boost retrieval
+without excluding other topics. Three CEFR pedagogy templates control explanation
+style independently of retrieval widening for advanced grammar questions.
+
+All three tools share Pydantic validation, OpenAI Function Calling schemas, up to
+three transient attempts, a total eight-second execution budget, and deterministic
+fallbacks. The MCP factory imports the official SDK's `FastMCP`; installed SDK v2
+renamed it to `MCPServer`, which is supported through an official-class alias.
+See the [Phase 2 tutor guide](projects/tutor_agent/README.md#phase-2-conversation-engine)
+for the graph, Python APIs, MCP wiring and execution limits.
+
 ## Shared runtime
 
 ```python
@@ -108,4 +150,5 @@ closing an SDK client also closes an injected HTTP client.
 - [Feedback fine-tuning](projects/feedback_finetune/README.md)
 - [Phase 0 contract](specs/phase0_foundation.md)
 - [Phase 1 contract](specs/phase1_knowledge_and_retrieval.md)
+- [Phase 2 contract](specs/phase2_agent_graph_and_mcp.md)
 - [Implementation progress](PROGRESS.md)

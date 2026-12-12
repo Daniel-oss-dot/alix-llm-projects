@@ -109,13 +109,17 @@ class LLMClientRouter:
         model: str | None = None,
         temperature: float = 0.2,
         max_tokens: int = 1024,
+        *,
+        max_attempts: int = 3,
     ) -> str:
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be positive")
         provider = LLMProvider(provider)
         with track_stage(logger, stage=f"llm.{provider.value}.chat"):
             client = self.get_sync_client(provider)
             selected_model = model if model is not None else self._provider_config(provider)[2]
             retrying = Retrying(
-                stop=stop_after_attempt(3),
+                stop=stop_after_attempt(max_attempts),
                 wait=wait_exponential(multiplier=0.5, max=4),
                 retry=retry_if_exception_type(
                     (APITimeoutError, APIConnectionError, RateLimitError, InternalServerError)

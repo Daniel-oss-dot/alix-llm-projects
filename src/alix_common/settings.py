@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +19,8 @@ class AlixSettings(BaseSettings):
     alix_log_json: bool = False
     alix_storage_dir: Path = Path("./storage")
     alix_require_mounted_volume: bool = False
+    alix_redis_url: str = "fakeredis://"
+    alix_session_ttl_seconds: int = Field(default=604800, gt=0)
 
     dashscope_api_key: SecretStr | None = None
     dashscope_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"

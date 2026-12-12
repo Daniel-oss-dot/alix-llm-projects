@@ -191,6 +191,176 @@ production analyzer tuning and service deployment are outside this seed benchmar
 Server/remote adapters are contract-tested with mocks; live services, cloud model
 availability and optional GPU models have not been exercised by unit tests.
 
+## Phase 2 conversation engine
+
+The conversation engine uses a compiled LangGraph `StateGraph`, with explicit
+conditional edges and a single bounded query-rewrite loop:
+
+```mermaid
+flowchart TD
+    START --> load_context
+    load_context --> plan_and_run_tools
+    plan_and_run_tools --> retrieve
+    retrieve -->|weak recall and rewrite_count < 1| rewrite_query
+    rewrite_query --> retrieve
+    retrieve -->|otherwise| verify_evidence
+    verify_evidence -->|supported| generate_answer
+    verify_evidence -->|unsupported or out of domain| refuse_answer
+    generate_answer --> persist_state
+    refuse_answer --> persist_state
+    persist_state --> END
+```
+
+`load_context` reads both the learner and session from Redis. Follow-ups beginning
+with phrases such as “那…” or “再举个…” combine the active topic anchor with the
+current question, rather than discarding the earlier context. Generation sees
+recent history, source text with citation labels, tool results, and the learner's
+CEFR level, weak grammar tags, target exam and recent mistakes. Each response has
+a request ID, node timings, rewrite diagnostics, evidence reason and tool results.
+
+Retrieval first applies the learner's inclusive CEFR ceiling and soft weak-tag
+boosts; it never treats weaknesses as a hard topic allow-list. Empty or weak recall
+(default score below 0.28, or no meaningful lexical overlap) triggers at most one
+bilingual canonical rewrite. The local map covers experience versus absence,
+past regrets, missed flights, relative-clause commas and other speaking concepts.
+Online mode can also expand the query through the chosen provider.
+
+On a weak retry, retrieval allows two CEFR levels of headroom. If those still
+exclude the topic, a final unrestricted probe must pass the same evidence checks
+before its results are used. For example, A2 plus two levels is B2, while the
+inversion guide is C1. This probe lets an A2 learner ask “Not only 倒装句怎么用”
+without a false refusal. **The explanation template remains A2**: higher-level
+source access does not reassess the learner's proficiency. Responses disclose
+the widened retrieval scope. The offline foundation renderer extracts short
+Chinese source clauses and English examples of at most ten words instead of
+dumping an advanced paragraph at the learner.
+
+Evidence verification rejects explicit non-language-learning requests such as
+stock picks or recipes. Other questions require a candidate score of at least
+0.18 and meaningful content overlap; hash-vector noise is insufficient. Validated
+English expression polishing can proceed on the learner's supplied sentence.
+Unknown grammar drills request a reference example instead of inventing a rule.
+The score defaults are calibrated for the local lexical reranker; configure
+`min_recall_score` and `min_evidence_score` when using another scoring scale.
+
+Generation uses three pedagogy templates: A1/A2 Chinese step-by-step guidance,
+B1/B2 bilingual rules and spoken contrasts, and C1/C2 register/pragmatics analysis.
+Prompts require inline evidence citations and explicit regional/register scope.
+A post-check removes generated `doc_id#section` labels outside the actual evidence
+and tool provenance. If an LLM omits every citation, the service attaches a real
+source excerpt with its label. This validates provenance, not every semantic claim
+of a live model. Provider failures fall back to deterministic source-based output.
+Refusals always have an empty citation list and preserve the previous topic anchor.
+
+### Redis and Python API
+
+`create_redis_client()` returns a private `fakeredis.FakeRedis` with decoded string
+responses. Empty URLs and `fakeredis` URLs use that mode; real URLs use
+`redis.Redis.from_url`. A failed real Redis connection is surfaced rather than
+silently discarding durable session data. Share the same client or a
+`fakeredis.FakeServer` when multiple local facades should share memory. fakeredis
+does not persist across CLI processes; configure real Redis to resume a lesson.
+
+Both profiles (`alix:profile:{learner_id}`) and sessions
+(`alix:session:{session_id}`) receive a refreshed TTL on writes. Configure
+`ALIX_REDIS_URL` and `ALIX_SESSION_TTL_SECONDS` (default 604800). Stored history
+keeps the latest 40 **messages**, while deduplicated citation history survives
+windowing. A learner cannot load a session owned by another learner ID. Serialize
+concurrent requests for the same session; this facade is a sequential lesson
+service, not a distributed transaction or authentication layer.
+
+```python
+from projects.tutor_agent.graph import TutorAgentService
+from projects.tutor_agent.memory import RedisTutorStore, create_redis_client
+from scripts.run_tutor_demo import build_demo_pipeline
+
+store = RedisTutorStore(create_redis_client())
+profile = store.get_or_create_profile("learner", default_cefr="B1",
+                                      weak_grammar_tags=["present_perfect"])
+service = TutorAgentService(build_demo_pipeline(), store)
+first = service.chat("去过和去了没回英语咋说", session_id="lesson", learner_id="learner")
+second = service.chat("那 since 和 for 呢？", session_id="lesson", learner_id="learner")
+report = service.generate_report("lesson", "learner")
+print(second.answer)
+print(report.summary_markdown, report.practice_checklist)
+```
+
+Supply `router=LLMClientRouter(settings)` and `provider=LLMProvider.DEEPSEEK`
+to select a configured provider. Without a
+router, all generation and tool planning are deterministic. `build_tutor_graph`
+also exposes the compiled graph directly for `invoke`, `stream` and topology
+inspection. `generate_lesson_report` returns validated summary/practice JSON when
+the provider succeeds; missing configuration, provider errors or malformed output
+produce a deterministic CEFR-aware report with at least three practice items.
+Reports count learner questions in the retained history window, preserve full
+citation history and use only the profile's assessed weak tags.
+
+### Function Calling and MCP
+
+`TutorToolset` implements these capabilities:
+
+| Tool | Inputs and behavior |
+| --- | --- |
+| `search_speaking_topics` | Keyword (1–120 characters), CEFR, exam/scenario/any, top-k 1–8; filters to speaking exams and scenario dialogues. |
+| `polish_spoken_expression` | Sentence (2–500 characters), target CEFR and casual/IELTS/business register; validates LLM JSON or diagnoses common grammar slips locally. |
+| `generate_weakness_drills` | Validated lowercase grammar tag, CEFR and count 1–5; returns structured prompts and reference patterns from matching grammar guides. |
+
+All inputs reject extra keys and trim whitespace. `ToolExecutor.openai_tool_schemas()`
+derives OpenAI Function Calling definitions from those Pydantic models. Online
+planning sends them with `tool_choice="auto"`; explicit high-confidence correction,
+drill and topic-search requests bypass the planner. No more than three model-planned
+tool calls are executed in one turn. Invalid input, malformed JSON and unknown
+tools fail immediately with a structured error and no retry.
+
+Transient tool failures retry up to three total attempts under an eight-second
+execution budget. Tool-backed router calls use one provider attempt each to avoid
+nested retries. Exhaustion, timeouts and nontransient failures return
+`ok=True, degraded=True` with an error type and deterministic fallback. Fallbacks
+use a preloaded local corpus and rules, never the failing remote retrieval service.
+Python cannot terminate a running thread: the caller returns without waiting for
+the timed-out worker, but its in-flight I/O can continue until its transport timeout.
+Configure provider timeouts appropriately; the thread boundary is not process
+isolation. The executor propagates request context into workers for tracing.
+
+```python
+from projects.tutor_agent.tools import ToolExecutor, TutorToolset
+from projects.tutor_agent.tools.mcp_server import create_tutor_mcp_server
+
+executor = ToolExecutor(TutorToolset(build_demo_pipeline()))
+schemas = executor.openai_tool_schemas()
+result = executor.execute("polish_spoken_expression",
+                          {"learner_sentence": "I have went home."})
+server = create_tutor_mcp_server(executor)
+# Starts official MCP over stdio; application logs go to stderr.
+server.run(transport="stdio")
+```
+
+The factory uses `from mcp.server.fastmcp import FastMCP` on official SDK v1.
+The installed SDK is v2.3.0, which renamed that class to `MCPServer`; the factory
+falls back to the **official SDK class**, not a replacement implementation.
+See the [official migration guide](https://py.sdk.modelcontextprotocol.io/v2/migration/#fastmcp-renamed-to-mcpserver).
+Both SDK versions register the same three named tools and delegate to the executor.
+
+### Demo and verification
+
+```sh
+.venv/bin/python scripts/run_tutor_demo.py --offline --generate-report
+.venv/bin/python scripts/run_tutor_demo.py --offline --cefr A2 \
+  --message 'Not only 倒装句怎么用' --session-id beginner
+.venv/bin/python scripts/run_tutor_demo.py --provider deepseek --generate-report
+.venv/bin/python scripts/run_tutor_demo.py --offline --mcp
+.venv/bin/pytest
+.venv/bin/ruff check .
+```
+
+`--message` can be repeated. `--learner-id`, `--weak-grammar-tag`, `--session-id`,
+`--cefr`, and `--redis-url` support custom lessons; existing profiles take precedence
+over creation defaults. Live mode loads the usual `.env`/environment settings.
+Offline mode ignores `.env`, never constructs an LLM router, always uses fakeredis,
+and builds the seed indexes in memory without initializing storage. Tests run from
+temporary directories with runtime environment variables removed; subprocess tests
+also set `ALIX_REQUIRE_MOUNTED_VOLUME=false` and never use the checkout's `.env`.
+
 ## Evaluation
 
 `--run-eval` runs the fixed `MINI_BENCHMARK` in the CLI module across all three

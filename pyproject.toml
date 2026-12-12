@@ -19,6 +19,11 @@ dependencies = [
     "rank-bm25>=0.2.2",
     "pymilvus>=2.4.0",
     "elasticsearch>=8.14.0",
+    "langgraph>=0.2.0",
+    "langchain-core>=0.3.0",
+    "redis>=5.0.0",
+    "fakeredis>=2.23.0",
+    "mcp>=1.0.0",
 ]
 
 [project.optional-dependencies]
