@@ -28,6 +28,8 @@ class TutorGraphState(TypedDict, total=False):
     evidence_reason: str
     refused: bool
     answer: str
+    generation_source: str
+    generation_error: str | None
     citations: list[str]
     stage_timings_ms: dict[str, float]
     retrieval_note: str
@@ -38,6 +40,8 @@ class TutorTurnResponse(BaseModel):
     session_id: str
     learner_id: str
     answer: str
+    generation_source: str
+    generation_error: str | None
     citations: list[str] = Field(default_factory=list)
     refused: bool = False
     standalone_query: str

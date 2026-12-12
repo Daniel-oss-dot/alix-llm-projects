@@ -1,0 +1,102 @@
+services:
+  tutor-api:
+    build:
+      context: .
+      dockerfile: projects/tutor_agent/Dockerfile
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      ALIX_REDIS_URL: redis://redis:6379/0
+      ALIX_STORAGE_DIR: /app/storage
+      ALIX_REQUIRE_MOUNTED_VOLUME: "false"
+      ALIX_LOG_JSON: "true"
+    volumes:
+      - ./storage:/app/storage
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    init: true
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --appendonly, "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+    profiles: [full-search]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: [CMD-SHELL, "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s' >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+  milvus-etcd:
+    image: quay.io/coreos/etcd:v3.5.16
+    profiles: [full-search]
+    command: [etcd, --advertise-client-urls=http://milvus-etcd:2379, --listen-client-urls=http://0.0.0.0:2379, --data-dir=/etcd]
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+    volumes:
+      - etcd-data:/etcd
+    healthcheck:
+      test: [CMD, etcdctl, endpoint, health]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  milvus-minio:
+    image: minio/minio:RELEASE.2024-05-28T17-19-04Z
+    profiles: [full-search]
+    environment:
+      MINIO_ROOT_USER: ${ALIX_MINIO_ROOT_USER:-}
+      MINIO_ROOT_PASSWORD: ${ALIX_MINIO_ROOT_PASSWORD:-}
+    command: [minio, server, /minio_data, --console-address, ":9001"]
+    volumes:
+      - minio-data:/minio_data
+    healthcheck:
+      test: [CMD, curl, -f, http://localhost:9000/minio/health/live]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+  milvus-standalone:
+    image: milvusdb/milvus:v2.4.13
+    profiles: [full-search]
+    command: [milvus, run, standalone]
+    environment:
+      ETCD_ENDPOINTS: milvus-etcd:2379
+      MINIO_ADDRESS: milvus-minio:9000
+      MINIO_ACCESS_KEY_ID: ${ALIX_MINIO_ROOT_USER:-}
+      MINIO_SECRET_ACCESS_KEY: ${ALIX_MINIO_ROOT_PASSWORD:-}
+    volumes:
+      - milvus-data:/var/lib/milvus
+    depends_on:
+      milvus-etcd:
+        condition: service_healthy
+      milvus-minio:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, curl, -f, http://localhost:9091/healthz]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+volumes:
+  redis-data:
+  elasticsearch-data:
+  etcd-data:
+  minio-data:
+  milvus-data:

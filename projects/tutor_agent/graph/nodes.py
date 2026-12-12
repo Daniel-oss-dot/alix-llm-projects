@@ -26,6 +26,30 @@ logger = logging.getLogger(__name__)
 # Each entry connects colloquial Chinese to searchable English and Chinese terms.
 # Rules express language concepts, never corpus document IDs or expected answers.
 REWRITE_RULES = (
+    (("have been to", "have gone to"), "现在完成时 present perfect experience absence"),
+    (
+        ("条件句", "conditionals", "if we", "if you cannot"),
+        "conditionals 条件句 if would will had done",
+    ),
+    (("might have", "must have", "推测"), "modals deduction 情态动词 推测 must might have done"),
+    (
+        ("缩写", "don't", "i'm", "it's", "i've"),
+        "contractions register speaking writing 口语 正式写作 缩写",
+    ),
+    (("英美", "英式", "美式", "英国", "美国教材"), "British American collective nouns 集合名词"),
+    (
+        ("wish was", "wish i was", "wish i were"),
+        "wish were was formal informal 虚拟语气 正式 非正式",
+    ),
+    (("summary", "attachment", "截止"), "workplace deadline scope negotiation 职场 截止日期 协商"),
+    (
+        ("record myself", "短录音", "routine"),
+        "work study English recording short answers IELTS 学习 工作",
+    ),
+    (
+        ("repair afternoon", "reusable bottle"),
+        "environmental action reduce waste repair reuse 环境保护",
+    ),
     (("去过", "没回来", "没回", "回来了"), "have been to have gone to 现在完成时 present perfect"),
     (
         ("假设过去", "没做后悔", "早知道", "要是当时"),
@@ -57,7 +81,9 @@ _STOPWORDS = {
     "are",
     "am",
     "be",
-    "been",
+    "have",
+    "has",
+    "had",
     "to",
     "of",
     "in",
@@ -92,6 +118,18 @@ _STOPWORDS = {
     "please",
     "english",
     "speaking",
+    "英式",
+    "美式",
+    "是否",
+    "核实",
+    "确认",
+    "具体",
+    "ielts",
+    "british",
+    "american",
+    "雅思",
+    "英国",
+    "美国",
     "example",
     "examples",
     "use",
@@ -121,10 +159,17 @@ _STOPWORDS = {
     "规则",
     "对比",
 }
+# Remove domain wrappers before Chinese bigram construction as well as filtering
+# individual tokens. Otherwise adjacent wrappers create accidental content bigrams.
+_GENERIC_CONTEXT_RE = re.compile(
+    r"雅思|英国|美国|英式|美式|\b(?:ielts|british|american|english|speaking)\b",
+    re.IGNORECASE,
+)
 _CITATION_RE = re.compile(r"\[([^\[\]\n]+#[^\[\]\n]+)\]")
 
 
 def meaningful_tokens(text: str) -> set[str]:
+    text = _GENERIC_CONTEXT_RE.sub(" ", text)
     return {t for t in bilingual_tokenize(text) if len(t) > 1 and t not in _STOPWORDS}
 
 
@@ -133,13 +178,36 @@ def has_content_overlap(query: str, candidate: RetrievedCandidate) -> bool:
     overlap = terms & meaningful_tokens(candidate.chunk.title + " " + candidate.chunk.raw_text)
     # Ignore isolated Chinese characters and generic question words. Hash cosine
     # similarity alone is never evidence of relevance.
+    # For a two-term topic or contrast, one shared word is ambiguous evidence.
+    # Longer learner questions still use the calibrated coverage threshold.
+    if len(terms) == 2:
+        return overlap == terms
     return bool(overlap) and len(overlap) / max(1, len(terms)) >= 0.16
 
 
+def has_evidence_support(query: str, candidate: RetrievedCandidate) -> bool:
+    """Require original-intent coverage in source content, not rewrite vocabulary.
+
+    This conservative local lexical gate is independent of evaluation categories.
+    Titles help retrieval but cannot alone support a detailed factual request.
+    A short, exact topic query may use its title as the topic identifier.
+    """
+    terms = meaningful_tokens(query)
+    source_terms = meaningful_tokens(candidate.chunk.raw_text)
+    overlap = terms & source_terms
+    short_topic = 0 < len(terms) <= 2 and terms <= meaningful_tokens(candidate.chunk.title)
+    return has_content_overlap(query, candidate) and (bool(overlap) or short_topic)
+
+
 def is_out_of_domain(message: str) -> bool:
-    # A language-learning request about these topics is still within scope.
+    # Only broad domain boundaries belong here. Whether a factual question has
+    # support in this particular knowledge base is decided by verify_evidence.
+    if re.search(r"日语|法语|德语|西班牙语", message):
+        return True
+    # Talking ABOUT an unrelated topic in an English exercise is still in scope.
     language_request = re.search(
-        r"英语|英文|怎么说|翻译|润色|纠错|口语|雅思|语法|in english|translate|polish",
+        r"英语|英文|怎么说|翻译|润色|纠错|口语|雅思|语法|描述|如何.*说明|"
+        r"怎样.*说明|in english|translate|polish",
         message,
         re.IGNORECASE,
     )
@@ -147,10 +215,9 @@ def is_out_of_domain(message: str) -> bool:
         return False
     return bool(
         re.search(
-            r"股票|涨停|A股|买哪只|投资|红烧肉|菜谱|怎么做菜|天气|天气预报|明天.*下雨|"
-            r"处方|开药|吃什么药|诊断|写.*(?:python|java)|(?:python|java).*代码|"
-            r"编程作业|微积分|求导|政治|选举|stock|recipe|weather|prescription|"
-            r"python|java|calculus|politics",
+            r"股票|涨停|A股|买哪只|投资|红烧肉|菜谱|怎么做菜|天气|明天.*下雨|"
+            r"处方|开药|吃什么药|诊断|编程作业|微积分|求导|政治|选举|"
+            r"stocks?|recipes?|weather|prescription|python|java|sql|calculus|politics",
             message,
             re.IGNORECASE,
         )
@@ -316,16 +383,24 @@ class TutorGraphNodes:
                 "retrieval_note": "",
             }
         profile, query = state["profile"], state["active_query"]
+
+        def weak_recall(candidates: list[RetrievedCandidate]) -> bool:
+            # Rewrite vocabulary can rank incidental examples highly. Widen the
+            # learner-level filter until evidence also covers the original intent.
+            return self._weak(query, candidates) or not any(
+                has_evidence_support(state["standalone_query"], c) for c in candidates
+            )
+
         filters = build_adaptive_retrieval_filter(profile)
         response = self.pipeline.retrieve(query, top_k=5, filters=filters)
         candidates, note = response.candidates, ""
-        if self._weak(query, candidates) and state["rewrite_count"] > 0:
+        if weak_recall(candidates) and state["rewrite_count"] > 0:
             response = self.pipeline.retrieve(
                 query, top_k=5, filters=build_adaptive_retrieval_filter(profile, level_headroom=2)
             )
             candidates = response.candidates
             note = "检索放宽两个CEFR等级，解释仍遵循学习者原有等级。"
-            if self._weak(query, candidates):
+            if weak_recall(candidates):
                 # A2+2 is B2, which still excludes C1 inversion. Only accept an
                 # unrestricted result when it passes the SAME evidence checks.
                 broader = self.pipeline.retrieve(
@@ -337,13 +412,14 @@ class TutorGraphNodes:
                     broader.candidates
                     and broader.candidates[0].final_score >= self.min_evidence_score
                     and has_content_overlap(query, broader.candidates[0])
+                    and has_evidence_support(state["standalone_query"], broader.candidates[0])
                 ):
                     candidates = broader.candidates
                     note = "使用已核验的高阶语法资料；解释仍遵循学习者原有等级。"
         candidates = [c for c in candidates if has_content_overlap(query, c)]
         return {
             "retrieved_candidates": candidates,
-            "recall_empty_or_weak": self._weak(query, candidates),
+            "recall_empty_or_weak": weak_recall(candidates),
             "retrieval_note": note,
         }
 
@@ -354,7 +430,7 @@ class TutorGraphNodes:
             for triggers, canonical in REWRITE_RULES
             if any(t in query.lower() for t in triggers)
         ]
-        rewritten = " ".join(dict.fromkeys(expansions)) or query.strip()
+        rewritten = " ".join(dict.fromkeys([query.strip(), *expansions]))
         if self.online():
             try:
                 expansion = self.router.chat_completion(
@@ -396,10 +472,13 @@ class TutorGraphNodes:
         if polish and re.search(r"[a-zA-Z]{2,}", str(polish.data.get("original_sentence", ""))):
             return {"evidence_sufficient": True, "evidence_reason": "validated_expression_tool"}
         candidates = state["retrieved_candidates"]
-        good = (
-            bool(candidates)
-            and candidates[0].final_score >= self.min_evidence_score
-            and has_content_overlap(state["active_query"], candidates[0])
+        # A rewrite can improve recall, but cannot supply the evidence for its
+        # own invented terms. Evaluate the original standalone intent (including
+        # the existing topic for follow-ups) against each retrieved source.
+        good = any(
+            c.final_score >= self.min_evidence_score
+            and has_evidence_support(state["standalone_query"], c)
+            for c in candidates
         )
         return {
             "evidence_sufficient": good,
@@ -409,6 +488,8 @@ class TutorGraphNodes:
     def refuse_answer(self, state: TutorGraphState) -> TutorGraphState:
         return {
             "refused": True,
+            "generation_source": "refusal",
+            "generation_error": None,
             "citations": [],
             "answer": (
                 "这个问题超出了已核验的英语口语与语法知识库，暂时无法给出可靠答案。"
@@ -469,11 +550,11 @@ class TutorGraphNodes:
             parts.append(state["retrieval_note"])
         return "\n\n".join(parts)
 
-    def generate_answer(self, state: TutorGraphState) -> TutorGraphState:
+    def verified_candidates(self, state: TutorGraphState) -> list[RetrievedCandidate]:
         candidates = [
             c
             for c in state["retrieved_candidates"]
-            if has_content_overlap(state["active_query"], c)
+            if has_evidence_support(state["standalone_query"], c)
             and c.final_score >= self.min_evidence_score
         ]
         if candidates:
@@ -487,64 +568,75 @@ class TutorGraphNodes:
             # Read the main rule before examples and qualifications. Every selected
             # item is still actual retrieved evidence that passed verification.
             candidates.sort(key=teaching_order)
-        allowed = list(
+        return candidates
+
+    def allowed_citations(self, state: TutorGraphState) -> list[str]:
+        return list(
             dict.fromkeys(
-                [c.chunk.citation_label for c in candidates]
+                [c.chunk.citation_label for c in self.verified_candidates(state)]
                 + [label for r in state["tool_results"] if r.ok for label in r.citations]
             )
         )
-        answer = self._offline_answer(state, candidates)
-        if self.online():
-            evidence = "\n\n".join(
-                f"[{c.chunk.citation_label}] {c.chunk.raw_text}" for c in candidates
-            )
-            try:
-                generated = self.router.chat_completion(
-                    self.provider,
-                    [
-                        {
-                            "role": "system",
-                            "content": build_adaptive_system_prompt(state["profile"]),
-                        },
-                        *[
-                            {"role": t.role, "content": t.content}
-                            for t in state["history_turns"][-8:]
-                        ],
-                        {
-                            "role": "user",
-                            "content": (
-                                state["user_message"]
-                                + "\nVerified evidence:\n"
-                                + evidence
-                                + "\nTool data:\n"
-                                + json.dumps(
-                                    [r.model_dump(mode="json") for r in state["tool_results"]],
-                                    ensure_ascii=False,
-                                )
-                                + "\nPedagogical retrieval note: "
-                                + state["retrieval_note"]
-                            ),
-                        },
-                    ],
-                )
-                if generated.strip():
-                    answer = generated
-            except Exception as exc:  # noqa: BLE001 - evidence-grounded offline fallback
-                logger.warning(
-                    "Grounded local answer used", extra={"error_code": type(exc).__name__}
-                )
+
+    def generation_messages(self, state: TutorGraphState) -> list[dict[str, str]]:
+        evidence = "\n\n".join(
+            f"[{c.chunk.citation_label}] {c.chunk.raw_text}"
+            for c in self.verified_candidates(state)
+        )
+        return [
+            {"role": "system", "content": build_adaptive_system_prompt(state["profile"])},
+            *[{"role": t.role, "content": t.content} for t in state["history_turns"][-8:]],
+            {
+                "role": "user",
+                "content": (
+                    state["user_message"]
+                    + "\nVerified evidence:\n"
+                    + evidence
+                    + "\nTool data:\n"
+                    + json.dumps(
+                        [r.model_dump(mode="json") for r in state["tool_results"]],
+                        ensure_ascii=False,
+                    )
+                    + "\nUse only the exact bracketed citation labels above."
+                    + "\nPedagogical retrieval note: "
+                    + state["retrieval_note"]
+                ),
+            },
+        ]
+
+    def finalize_answer(self, state: TutorGraphState, answer: str) -> TutorGraphState:
+        allowed = self.allowed_citations(state)
         answer = _CITATION_RE.sub(lambda m: m[0] if m[1] in allowed else "", answer)
         citations = list(dict.fromkeys(m[1] for m in _CITATION_RE.finditer(answer)))
         if allowed and not citations:
-            # Attach the actual source excerpt rather than decorating an unverified
-            # model assertion with a citation that may not support it.
-            if candidates:
-                top = candidates[0].chunk
-                answer += f"\n核验资料：{top.raw_text} [{top.citation_label}]"
-            else:
-                answer += f"\n表达诊断参考：[{allowed[0]}]"
+            answer += f"\n参考依据：[{allowed[0]}]"
             citations.append(allowed[0])
         return {"answer": answer, "citations": citations, "refused": False}
+
+    def generate_answer(self, state: TutorGraphState) -> TutorGraphState:
+        candidates = self.verified_candidates(state)
+        answer = self._offline_answer(state, candidates)
+        source, error = "local", None
+        if self.online():
+            try:
+                generated = self.router.chat_completion(
+                    self.provider, self.generation_messages(state)
+                )
+                if generated.strip():
+                    answer = generated
+                    source = "online"
+                else:
+                    source, error = "local_fallback", "EmptyProviderResponse"
+            except Exception as exc:  # noqa: BLE001 - provider boundary
+                source, error = "local_fallback", type(exc).__name__
+                logger.warning(
+                    "Grounded local answer used", extra={"error_code": type(exc).__name__}
+                )
+        return {
+            **self.finalize_answer(state, answer),
+            "generation_source": source,
+            "generation_error": error,
+        }
 
     def persist_state(self, state: TutorGraphState) -> TutorGraphState:
         session = state["session"].model_copy(deep=True)

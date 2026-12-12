@@ -35,7 +35,9 @@ def build_demo_pipeline() -> HybridRetrievalPipeline:
     vectors, lexical = LocalNumpyVectorStore(Path(".")), LocalBM25Store(Path("."))
     vectors.add(chunks, embedder.embed_documents([c.indexed_text for c in chunks]))
     lexical.add(chunks)
-    return HybridRetrievalPipeline(embedder, vectors, lexical, LexicalOverlapReranker())
+    return HybridRetrievalPipeline(
+        embedder, vectors, lexical, LexicalOverlapReranker(), max_chunks_per_doc=2
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

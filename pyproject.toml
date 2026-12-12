@@ -24,6 +24,7 @@ dependencies = [
     "redis>=5.0.0",
     "fakeredis>=2.23.0",
     "mcp>=1.0.0",
+    "fastapi>=0.111.0",
 ]
 
 [project.optional-dependencies]

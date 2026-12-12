@@ -6,7 +6,9 @@ tracing, stage timing, and OpenAI-compatible LLM routing. Phase 1 adds a bilingu
 teaching corpus, structure-aware ingestion and hybrid dense/BM25 retrieval with
 reranking. Phase 2 adds LangGraph conversations, adaptive learner profiles, Redis
 session memory, resilient Function Calling tools, an official MCP server and lesson
-reports. Training and the serving API remain planned work.
+reports. Phase 3 delivers FastAPI/SSE chat, a 300-item evaluation suite with judges
+and Bad Case attribution, plus Docker deployment. Feedback model training remains
+planned work.
 
 ## Quick start
 
@@ -32,7 +34,7 @@ Edit the ignored `.env`, or supply environment variables (which take precedence)
 `ALIX_STORAGE_DIR=./storage` resolves from the current working directory; use an
 absolute path for a data disk or Linux GPU server. `ensure_storage_ready()` creates
 `datasets`, `milvus`, `hf_cache`, `artifacts`, and `logs` only after its mount checks
-pass. macOS paths under `/Volumes/<volume_name>` always require that volume to exist
+pass. macOS external-volume paths always require that volume to exist
 and be mounted. `ALIX_REQUIRE_MOUNTED_VOLUME=true` additionally requires a mounted
 non-root path at or above storage on any platform. It rejects ordinary local folders
 when their only mounted ancestor is `/`. Mount the data disk before running commands.
@@ -117,6 +119,56 @@ renamed it to `MCPServer`, which is supported through an official-class alias.
 See the [Phase 2 tutor guide](projects/tutor_agent/README.md#phase-2-conversation-engine)
 for the graph, Python APIs, MCP wiring and execution limits.
 
+## API, evaluation and deployment (Phase 3)
+
+```sh
+.venv/bin/uvicorn projects.tutor_agent.api.app:create_default_app --factory --port 8000
+# In another terminal:
+curl -s http://localhost:8000/healthz
+curl -N http://localhost:8000/v1/chat/stream \
+  -H 'Content-Type: application/json' -H 'X-Canary-Track: canary' \
+  -d '{"message":"现在完成时 have been to 和 have gone to 怎么区分？"}'
+.venv/bin/python scripts/run_tutor_eval.py --offline
+.venv/bin/pytest
+.venv/bin/ruff check .
+
+# Live stratified generation/judgment; requires provider credentials:
+.venv/bin/python scripts/run_tutor_eval.py --chat-provider dashscope \
+  --judge-provider deepseek --online-limit 20
+
+# Default API + Redis stack; see tutor guide for storage directory ownership.
+docker compose up --build -d
+# Optional search infrastructure (MinIO environment credentials required):
+docker compose --profile full-search up -d
+```
+
+The HTTP API includes profiles, synchronous chat, lesson reports and true SSE
+`meta → retrieval → delta* → done`. Request IDs and stable/canary headers propagate
+through the stream. Final citations use the same whitelist as synchronous answers;
+failed provider streams append an explicit grounded fallback before persistence.
+
+The 300 distinct authored queries cover answerable (150), unsupported (60, half
+near-domain), multi-document (45), and contextual conflicts (45). The local
+2026-12-12 benchmark measures **Recall@5 0.9229**, **citation accuracy 0.9776**,
+**unsupported refusal 1.0000**, and **conflict both-sides 0.7111**, in about 1.5 s.
+Evidence verification checks the original question against source content; generic
+exam/country names and rewritten terms cannot establish support by themselves.
+Of the 60 refusals, 25 use broad domain guards and 35 fail evidence verification.
+There are also 17 refused knowledge-backed queries; this conservative local gate
+still needs validation on unseen questions. These are development-set results.
+The 30 calibration snapshots include six
+intentional negatives; labels are authored seed labels **pending independent human
+review**, not evidence of a completed human annotation study. Optional DeepSeek
+judging preserves fallback provenance and reports online results separately.
+
+Full JSONL and JSON/Markdown reports export under `settings.datasets_dir` and
+`settings.artifacts_dir`. Only the [20-item preview](data/samples/eval_preview_20.jsonl)
+is checked in. Offline evaluation ignores `.env`, uses in-memory retrieval/fakeredis
+and does not create network clients. Docker configuration is contract-tested;
+container execution and live provider benchmarks remain unverified here.
+See the [complete tutor portfolio guide](projects/tutor_agent/README.md#phase-3-http-服务--fastapi-api)
+for architecture/state Mermaid diagrams, API examples, scoring definitions and failure diagnosis.
+
 ## Shared runtime
 
 ```python
@@ -151,4 +203,5 @@ closing an SDK client also closes an injected HTTP client.
 - [Phase 0 contract](specs/phase0_foundation.md)
 - [Phase 1 contract](specs/phase1_knowledge_and_retrieval.md)
 - [Phase 2 contract](specs/phase2_agent_graph_and_mcp.md)
+- [Phase 3 contract](specs/phase3_api_eval_and_delivery.md)
 - [Implementation progress](PROGRESS.md)

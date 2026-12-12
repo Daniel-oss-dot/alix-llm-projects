@@ -34,9 +34,13 @@ class HybridRetrievalPipeline:
         bm25_weight: float = 1,
         weak_tag_boost: float = 0.15,
         rerank_pool_size: int = 15,
+        max_chunks_per_doc: int | None = None,
     ):
         if rrf_k < 1 or min(dense_weight, bm25_weight, weak_tag_boost) < 0 or rerank_pool_size < 1:
             raise ValueError("Invalid fusion weights, rrf_k, or rerank pool size")
+        if max_chunks_per_doc is not None and max_chunks_per_doc < 1:
+            raise ValueError("max_chunks_per_doc must be positive")
+        self.max_chunks_per_doc = max_chunks_per_doc
         self.embedder, self.vector_store, self.bm25_store = embedder, vector_store, bm25_store
         self.reranker = reranker
         self.rrf_k, self.dense_weight, self.bm25_weight = rrf_k, dense_weight, bm25_weight
@@ -97,8 +101,23 @@ class HybridRetrievalPipeline:
         fused = stage("fusion", fuse)
         if self.reranker is not None:
             pool = fused[: max(self.rerank_pool_size, top_k)]
-            results = stage("rerank", lambda: self.reranker.rerank(query, pool, top_k))
+            results = stage(
+                "rerank",
+                lambda: self.reranker.rerank(
+                    query, pool, len(pool) if self.max_chunks_per_doc else top_k
+                ),
+            )
         else:
             results = fused[:top_k]
+        if self.max_chunks_per_doc:
+            diverse, counts = [], {}
+            for candidate in results:
+                doc = candidate.chunk.doc_id
+                if counts.get(doc, 0) < self.max_chunks_per_doc:
+                    diverse.append(candidate)
+                    counts[doc] = counts.get(doc, 0) + 1
+                if len(diverse) == top_k:
+                    break
+            results = diverse
         timings["total"] = (time.perf_counter() - total_start) * 1000
         return HybridRetrievalResponse(candidates=results, stage_timings_ms=timings)

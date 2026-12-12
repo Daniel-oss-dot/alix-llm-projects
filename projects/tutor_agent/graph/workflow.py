@@ -26,9 +26,10 @@ def build_tutor_graph(
     enable_llm_tool_calling: bool = True,
     min_recall_score: float = 0.28,
     min_evidence_score: float = 0.18,
+    _nodes: TutorGraphNodes | None = None,
 ) -> CompiledStateGraph:
     executor = tool_executor or ToolExecutor(TutorToolset(pipeline, router, provider))
-    nodes = TutorGraphNodes(
+    nodes = _nodes or TutorGraphNodes(
         pipeline,
         store,
         executor,
@@ -79,8 +80,18 @@ class TutorAgentService:
         self.store = store if store is not None else RedisTutorStore()
         self.router, self.provider = router, provider
         self.tool_executor = tool_executor or ToolExecutor(TutorToolset(pipeline, router, provider))
-        self.graph = build_tutor_graph(
+        self.pipeline = pipeline
+        self.nodes = TutorGraphNodes(
             pipeline, self.store, self.tool_executor, router, provider, **graph_options
+        )
+        self.graph = build_tutor_graph(
+            pipeline,
+            self.store,
+            self.tool_executor,
+            router,
+            provider,
+            _nodes=self.nodes,
+            **graph_options,
         )
 
     def chat(

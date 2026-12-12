@@ -88,6 +88,58 @@ live cloud connectivity and Linux/GPU execution were not exercised.
   Timed-out Python workers cannot be killed; in-flight I/O ends at its transport
   timeout. Same-session concurrent writes require caller serialization.
 
+## Phase 3 — HTTP/SSE, evaluation and delivery
+
+- [x] FastAPI factories, validated chat/profile/report schemas, health and OpenAPI.
+- [x] Pure ASGI request context through the final stream body, request IDs, canary metadata and latency logs.
+- [x] Real SSE meta/retrieval/delta/done frames; AsyncOpenAI token streaming and grounded fallbacks.
+- [x] Shared citation whitelist, split-token citation sanitation and post-verification persistence.
+- [x] Exactly 300 deterministic, distinct authored queries: 150/60/45/45 across four categories.
+- [x] All 46 source documents covered; 30 near-domain negatives and two-source synthesis.
+- [x] 20-item stratified preview, full JSONL exporter, rule metrics and category breakdowns.
+- [x] Offline rubric and DeepSeek JSON judge with validated scores and explicit fallback provenance.
+- [x] Thirty fixed seed calibration response snapshots, six intentional negatives, agreement calculation.
+- [ ] Independent human review of the 30 seed labels (not performed or claimed).
+- [x] Four-stage Bad Case attribution, all-query JSON and diagnostic Markdown reports.
+- [x] CLI local baseline and separate stratified live generation/judge subset.
+- [x] Non-root Python 3.12 Dockerfile, default API/Redis stack, optional full-search dependencies.
+- [x] Chinese/English portfolio guide with architecture, graph and attribution Mermaid diagrams.
+- [x] API/SSE, mocked online failures, dataset/judge/attribution, CLI and container contract tests.
+
+### Validation — 2026-12-12
+
+- Existing **182** Phase 0–2 tests remain passing. Phase 3 adds **68** cases; **250 passed** across the full suite.
+- `.venv/bin/ruff check .`: **All checks passed**.
+- Full 300-item offline baseline: **Recall@5 0.9229**, **citation_accuracy 0.9776**
+  (223 non-refused knowledge answers), **unanswerable_refusal_rate 1.0000**,
+  **conflict_both_sides_rate 0.7111**. Evaluation loop approximately **1.5 s**.
+- Seed calibration agreement **1.0000** over 30 fixed response snapshots; 24 positive,
+  6 intentionally corrupted negatives. These are authored seed labels pending independent
+  human review, not completed human annotation evidence.
+- 47 failures attributed: retrieval_miss 30, refusal_boundary 11, generation_or_citation 6.
+  No source/chunk diagnostic evidence justified chunking attribution on this corpus;
+  synthetic fixtures separately exercise that branch.
+- HTTP and stream failures tested with injected mocks; tests run outside the checkout,
+  strip runtime credentials and never consume root `.env`. Offline CLI ignores `.env`.
+- No dependency installation, `uv sync` or `uv add` was performed. The existing user
+  changes to dependency metadata and lockfile are preserved.
+- Review correction: removed evaluation-specific nouns from `is_out_of_domain`.
+  Generic exam/country labels are not evidence; the evidence gate checks the original
+  standalone question against source text, with matching citation filtering. Rewrites
+  cannot manufacture support. The 60 unsupported refusals split into 25 broad-domain
+  and 35 insufficient-evidence decisions; 17 knowledge-backed queries are also refused.
+- Auxiliary/CEFR regression: `have`/`has`/`had` are stopwords while `been`/`gone`
+  remain meaningful. Two-term queries require both terms; retrieval widening checks
+  original-intent support after rewriting. The A2 SSE regression verifies B2 headroom,
+  present-perfect citations, exclusion of incidental medical/bank examples and A2 pedagogy.
+- Removed manual-run `storage/` artifacts. Follow-up CLI verification writes outside the
+  repository; tests retain their temporary-directory and root `.env` isolation.
+- Development-set benchmark only: retrieval concepts and refusal boundaries were tuned
+  on the bundled corpus. Real-user generalisation and learned embedding performance
+  are not established by these scores.
+- Docker CLI/daemon is unavailable here. Compose/Dockerfile are validated statically;
+  image build, full-search daemons, Linux runtime and live LLMs were not exercised.
+
 ## Later phases
 
-The SSE API, training and serving benchmarks remain unimplemented.
+Feedback fine-tuning and GPU serving benchmarks remain planned work.

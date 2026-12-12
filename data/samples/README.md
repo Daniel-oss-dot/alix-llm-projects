@@ -37,3 +37,11 @@ The benchmark's fixed prompts and relevant-document labels live in
 metadata; evaluation labels never enter scoring. The small development benchmark
 does not establish unseen-query performance. See the
 [tutor guide](../../projects/tutor_agent/README.md) for metric definition and usage.
+
+
+`eval_preview_20.jsonl` is a deterministic, authored development preview: five learner
+queries per Phase 3 category. Expected document IDs are evaluator-only relevance labels.
+Some records include fixed response snapshots and seed pass/fail labels for calibration;
+these are explicitly pending independent human review. They are not real learner data
+or proof of human-judge agreement. Export all 300 items with `scripts/run_tutor_eval.py
+--offline`; generated full datasets and reports belong under ignored storage.
