@@ -163,6 +163,31 @@ live cloud connectivity and Linux/GPU execution were not exercised.
   tests run in temporary directories isolated from root `.env`. No dependencies were
   installed or synchronized. Live corpus ingestion and refinement remain unverified.
 
+## Phase 5 — supervised training, DPO, and export
+
+- [x] Validated Qwen2.5 SFT and DPO YAMLs, plus a six-run SFT ablation matrix.
+- [x] Completion-only conversational SFT with LoRA and Linux CUDA NF4 QLoRA.
+- [x] Automatic precision selection and environment-gated W&B tracking.
+- [x] DPO with either a merged SFT reference or a frozen PEFT reference adapter.
+- [x] SFT loss and perplexity, trainable parameter counts, and DPO reward metrics.
+- [x] Single and batch generation, adapter lineage, and standalone model export.
+- [x] SFT, DPO, and merge CLIs with offline smoke runs and sweep planning.
+- [x] Real CPU tests for masking, frozen SFT references, policy updates, and export.
+
+### Validation — 2026-12-13
+
+- `.venv/bin/pytest`: **282 passed**, including all **273** existing tests and
+  **9** Phase 5 cases. The real CPU test trains SFT and both DPO strategies,
+  compares reference logits and weights, then exports and generates from both
+  policies. It runs with network connections blocked.
+- `.venv/bin/ruff check .`: zero errors.
+- Offline CPU CLI timings were **3.74 s** for SFT, **5.27 s** for DPO with
+  `merge_sft`, and **5.31 s** for DPO with `peft_ref_adapter`. CLI regression tests
+  run outside the checkout and isolate the root `.env`. The repository path audit
+  found only generic examples and synthetic paths.
+- CUDA quantization settings were exercised with mocks. Full 7B training,
+  live W&B logging, and vLLM serving await hardware or service validation.
+
 ## Later phases
 
-Model training and GPU serving benchmarks remain planned work.
+Feedback quality evaluation and vLLM serving benchmarks remain planned work.

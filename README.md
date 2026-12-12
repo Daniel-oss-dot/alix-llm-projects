@@ -8,7 +8,8 @@ reranking. Phase 2 adds LangGraph conversations, adaptive learner profiles, Redi
 session memory, resilient Function Calling tools, an official MCP server and lesson
 reports. Phase 3 delivers FastAPI/SSE chat, a 300-item evaluation suite with judges
 and Bad Case attribution, plus Docker deployment. Phase 4 adds a reproducible
-feedback data pipeline for SFT, DPO, and held-out evaluation.
+feedback data pipeline for SFT, DPO, and held-out evaluation. Phase 5 adds
+completion-only LoRA/QLoRA training, SFT-referenced DPO, and merged-model export.
 
 ## Quick start
 
@@ -185,6 +186,19 @@ exports under `datasets/feedback_finetune` in configured storage. See the
 [feedback dataset guide](projects/feedback_finetune/README.md) for schema, corpus
 provenance, leakage checks, and the Git previews.
 
+## Feedback training and export (Phase 5)
+
+```sh
+.venv/bin/python scripts/run_sft_train.py --sweep --dry-run-plan
+.venv/bin/python scripts/run_sft_train.py --tiny-smoke
+.venv/bin/python scripts/run_dpo_train.py --tiny-smoke
+```
+
+The smoke commands run real PyTorch, PEFT, and TRL training on a local tiny Qwen2
+checkpoint and Phase 4 synthetic examples. The production configs target
+Qwen2.5-7B-Instruct. The project guide covers both DPO reference strategies, the
+six-run ablation, and single or batched inference. [Training and export guide](projects/feedback_finetune/README.md#two-stage-training-phase-5)
+
 ## Shared runtime
 
 ```python
@@ -221,4 +235,5 @@ closing an SDK client also closes an injected HTTP client.
 - [Phase 2 contract](specs/phase2_agent_graph_and_mcp.md)
 - [Phase 3 contract](specs/phase3_api_eval_and_delivery.md)
 - [Phase 4 contract](specs/phase4_feedback_data_engineering.md)
+- [Phase 5 contract](specs/phase5_sft_dpo_training.md)
 - [Implementation progress](PROGRESS.md)

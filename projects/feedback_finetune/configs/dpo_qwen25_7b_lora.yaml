@@ -1,0 +1,31 @@
+run_name: dpo_qwen25_7b_beta01_lr5e6
+base_model_name_or_path: Qwen/Qwen2.5-7B-Instruct
+sft_adapter_path: null  # Supply --sft-adapter on the CLI.
+reference_strategy: merge_sft
+beta: 0.1
+loss_type: sigmoid
+max_length: 2048
+num_train_epochs: 1
+max_steps: -1
+per_device_train_batch_size: 2
+per_device_eval_batch_size: 2
+gradient_accumulation_steps: 8
+learning_rate: 0.000005
+lr_scheduler_type: cosine
+warmup_ratio: 0.1
+gradient_checkpointing: true
+seed: 42
+wandb_project: alix-feedback-finetune
+use_wandb: true
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  bias: none
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+quantization:
+  # Use peft_ref_adapter with use_4bit: true to continue training on a 4-bit base.
+  use_4bit: false
+  bnb_4bit_quant_type: nf4
+  bnb_4bit_use_double_quant: true
+  bnb_4bit_compute_dtype: bfloat16

@@ -1,0 +1,29 @@
+matrix_name: sft_qwen25_7b_ablation
+base_config:
+  run_name: sft_baseline_r16_lr2e4_ep2
+  base_model_name_or_path: Qwen/Qwen2.5-7B-Instruct
+  learning_rate: 0.0002
+  num_train_epochs: 2
+  lora:
+    r: 16
+    lora_alpha: 32
+  quantization:
+    use_4bit: true
+runs:
+  - run_name: sft_baseline_r16_lr2e4_ep2
+    rationale: Anchor with moderate capacity and two passes to learn the five-slot format.
+  - run_name: sft_low_lr_5e5
+    learning_rate: 0.00005
+    rationale: Smaller updates may improve stability at the cost of slower format convergence and underfitting.
+  - run_name: sft_high_lr_5e4
+    learning_rate: 0.0005
+    rationale: Larger updates may learn the format faster and expose instability or forgetting.
+  - run_name: sft_low_rank_r8
+    lora: {r: 8, lora_alpha: 16}
+    rationale: Halve adapter capacity and cost with the same alpha-to-rank ratio to test the efficiency floor.
+  - run_name: sft_high_rank_r32
+    lora: {r: 32, lora_alpha: 64}
+    rationale: Double adapter capacity at the same scale to test validation gains and overfitting risk.
+  - run_name: sft_epochs_3
+    num_train_epochs: 3
+    rationale: An extra pass tests whether evaluation loss improves, plateaus, or rises through overfitting.
