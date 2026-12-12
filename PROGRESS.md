@@ -140,6 +140,29 @@ live cloud connectivity and Linux/GPU execution were not exercised.
 - Docker CLI/daemon is unavailable here. Compose/Dockerfile are validated statically;
   image build, full-search daemons, Linux runtime and live LLMs were not exercised.
 
+## Phase 4 — feedback data engineering
+
+- [x] Validated SFT, DPO, evaluation and funnel schemas for three bilingual tasks.
+- [x] CEFR-aware five-slot rubric and compact ChatML instructions.
+- [x] CoEdIT and scored IELTS streaming, secondary essay adapter, and 24 authored grammar categories.
+- [x] Grounded token-diff feedback, deterministic fixtures, and optional validated LLM refinement.
+- [x] Exact and near-duplicate cleaning, stratified 9:1 splits, and held-out leakage audit.
+- [x] Split-local DPO hard negatives for tone, difficulty, and rubric drift.
+- [x] Offline/HF CLI, JSONL exports, JSON/Markdown reports, and synthetic 15/9-row Git previews.
+
+### Validation — 2026-12-12
+
+- `.venv/bin/pytest`: **273 passed**, including all **250** existing tests and **23** Phase 4 cases.
+- `.venv/bin/ruff check .`: zero errors.
+- Default offline CLI produced 4,500/500 SFT, 1,080/120 DPO, and 100 evaluation rows
+  from 8,349 raw candidates. Holdout has 34 essay, 33 spoken, and 33 grammar items.
+- The rare-shingle index processed all 8,349 fixture texts in about 2.1 seconds.
+- All SFT responses, chosen DPO completions, and evaluation references passed the format
+  validator. Held-out exact overlap was zero and maximum Jaccard was 0.6496.
+- The acceptance suite mocks HF iterators and the distillation provider. Offline CLI
+  tests run in temporary directories isolated from root `.env`. No dependencies were
+  installed or synchronized. Live corpus ingestion and refinement remain unverified.
+
 ## Later phases
 
-Feedback fine-tuning and GPU serving benchmarks remain planned work.
+Model training and GPU serving benchmarks remain planned work.

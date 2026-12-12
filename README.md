@@ -7,8 +7,8 @@ teaching corpus, structure-aware ingestion and hybrid dense/BM25 retrieval with
 reranking. Phase 2 adds LangGraph conversations, adaptive learner profiles, Redis
 session memory, resilient Function Calling tools, an official MCP server and lesson
 reports. Phase 3 delivers FastAPI/SSE chat, a 300-item evaluation suite with judges
-and Bad Case attribution, plus Docker deployment. Feedback model training remains
-planned work.
+and Bad Case attribution, plus Docker deployment. Phase 4 adds a reproducible
+feedback data pipeline for SFT, DPO, and held-out evaluation.
 
 ## Quick start
 
@@ -169,6 +169,22 @@ container execution and live provider benchmarks remain unverified here.
 See the [complete tutor portfolio guide](projects/tutor_agent/README.md#phase-3-http-服务--fastapi-api)
 for architecture/state Mermaid diagrams, API examples, scoring definitions and failure diagnosis.
 
+## Feedback datasets (Phase 4)
+
+```sh
+.venv/bin/python scripts/build_feedback_dataset.py --source offline --storage-dir ./storage
+.venv/bin/python scripts/build_feedback_dataset.py --source hf
+```
+
+The pipeline produces 4,500/500 SFT and 1,080/120 DPO train/validation rows plus
+100 held-out evaluation prompts. Feedback covers essay review, spoken correction,
+and grammar explanation with five bilingual sections and CEFR metadata. Offline
+mode uses authored data and ignores `.env`. HF mode streams public corpora and
+can refine a bounded set of SFT rows through DeepSeek or DashScope. The full run
+exports under `datasets/feedback_finetune` in configured storage. See the
+[feedback dataset guide](projects/feedback_finetune/README.md) for schema, corpus
+provenance, leakage checks, and the Git previews.
+
 ## Shared runtime
 
 ```python
@@ -204,4 +220,5 @@ closing an SDK client also closes an injected HTTP client.
 - [Phase 1 contract](specs/phase1_knowledge_and_retrieval.md)
 - [Phase 2 contract](specs/phase2_agent_graph_and_mcp.md)
 - [Phase 3 contract](specs/phase3_api_eval_and_delivery.md)
+- [Phase 4 contract](specs/phase4_feedback_data_engineering.md)
 - [Implementation progress](PROGRESS.md)

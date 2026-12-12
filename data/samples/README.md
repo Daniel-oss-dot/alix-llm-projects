@@ -45,3 +45,11 @@ Some records include fixed response snapshots and seed pass/fail labels for cali
 these are explicitly pending independent human review. They are not real learner data
 or proof of human-judge agreement. Export all 300 items with `scripts/run_tutor_eval.py
 --offline`; generated full datasets and reports belong under ignored storage.
+
+## Phase 4 feedback previews
+
+`feedback_sft_preview_15.jsonl` shows five ChatML examples per feedback task.
+`feedback_dpo_preview_9.jsonl` shows three conversational preference pairs per task.
+Both files were generated from original synthetic curriculum fixtures. See the
+[feedback dataset guide](../../projects/feedback_finetune/README.md) for schemas and
+regeneration commands.
