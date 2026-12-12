@@ -143,7 +143,8 @@ The tiny model verifies the pipeline mechanics.
 The training CLIs read paths from flags or from the exported `ALIX_STORAGE_DIR`
 environment variable, which defaults to `./storage`. Export `HF_HOME` to select a
 Hugging Face cache. Tracking uses the YAML `wandb_project` when `use_wandb` is
-enabled and the process has a non-empty `WANDB_API_KEY`. Supply settings through
+enabled and the process has a non-empty `WANDB_API_KEY` or sets `WANDB_MODE=offline`.
+Supply settings through
 flags and process environment variables. Use Linux CUDA with bitsandbytes for
 4-bit runs.
 
@@ -205,3 +206,120 @@ batch = generator.generate([chat, chat], max_new_tokens=256)
 `FeedbackGenerator` also accepts the original base identifier with an
 `adapter_path`. For a Phase 4 record, pass its full system and user prompt to
 apply the same task instructions used during training.
+
+## Held-out format and preference evaluation (Phase 6)
+
+Use the Phase 4 `eval_test_100.jsonl`. The evaluator verifies exactly one prediction
+per held-out sample for each model. It scores the five-slot rubric against the
+record's task and target CEFR, then reports pass rates, mean subcheck scores,
+violation counts, and percentage-point differences in `format_eval_report.md`
+and `format_eval_report.json`.
+
+```sh
+DATA=./storage/datasets/feedback_finetune
+ARTIFACTS=./storage/artifacts/feedback_finetune
+BASE=Qwen/Qwen2.5-7B-Instruct
+
+.venv/bin/python scripts/run_feedback_eval.py run \
+  --eval-jsonl "$DATA/eval_test_100.jsonl" --output-dir "$ARTIFACTS/evaluation" \
+  --base-model "$BASE" --sft-adapter "$ARTIFACTS/sft/adapter" \
+  --dpo-model "$ARTIFACTS/merged" --torch-dtype bfloat16
+```
+
+Use `--dpo-adapter` with the original base for an unmerged policy. If the adapter's
+recorded parent has moved, use `--dpo-sft-parent`. The local generator batches prompts
+and records elapsed batch latency per sample. For a remote model, pass
+`--<tag>-model`, `--<tag>-endpoint` with the full API root, and, if needed,
+`--<tag>-api-key-env` with the name of the key's environment variable. Tags are
+`base`, `sft`, and `dpo`. Generation saves a `<tag>_outputs.jsonl` file for each model.
+Provide `--predictions-dir` to reuse any existing output files, omitting the generation
+flags for those tags. Phase 6 CLIs use exported environment variables for credentials.
+
+### Blinded review and unblinding
+
+Give reviewers `blind_review_ui.html` or `blind_sheet_public.jsonl`. Keep
+`blind_key_secret.json` and the raw model predictions private. A seeded independent
+coin flip assigns A and B for each item. For human review, choose a private `--seed`
+once and reuse it for the same pack. Model labels are redacted from reviewer-visible
+text. Open the HTML in a browser and use keys **1**, **2**, and **3** for A, tie, and B.
+The page saves votes and optional notes in localStorage when the browser permits it.
+Export `votes.jsonl` for a durable copy. Submit one reviewer's file per scoring run.
+
+```sh
+EVAL="$ARTIFACTS/evaluation"
+.venv/bin/python scripts/run_feedback_eval.py score --votes votes.jsonl \
+  --blind-key "$EVAL/blind_key_secret.json" --blind-sheet "$EVAL/blind_sheet_public.jsonl" \
+  --output-dir "$EVAL"
+```
+
+With `DEEPSEEK_API_KEY` exported, add `--judge` to the evaluation command or run:
+
+```sh
+.venv/bin/python scripts/run_feedback_eval.py judge \
+  --blind-sheet "$EVAL/blind_sheet_public.jsonl" --blind-key "$EVAL/blind_key_secret.json" \
+  --output-dir "$EVAL"
+```
+
+The judge receives the blinded learner task and candidate replies twice and reverses
+their order on the second call. A decisive winner requires both orders to pick the
+same reply. The reports give win rates among decisive votes, a preference score with
+half credit for ties, a 95% Wilson interval on decisive votes, position A's share of
+decisive votes, and task-level counts and rates. The judge report also counts
+inconsistent verdicts and pairs where both passes favored the same position. Human
+and judge votes each have their own output report.
+
+## Serving benchmark (Phase 6)
+
+Use a Linux CUDA host for managed vLLM and W8A8 calibration. Use the same merged
+checkpoint for native Transformers and full-precision vLLM. The following command
+calibrates the INT8 copy on SFT training chats, then runs HF, BF16 vLLM and INT8 vLLM
+one backend at a time. Install compatible GPU builds of `vllm` and `llmcompressor` on
+the GPU host or use the Colab runner below. [W8A8 calibration guide](https://docs.vllm.ai/projects/llm-compressor/en/latest/examples/quantization_w8a8_int8/)
+
+```sh
+.venv/bin/python scripts/run_vllm_benchmark.py \
+  --eval-jsonl "$DATA/eval_test_100.jsonl" --checkpoint "$ARTIFACTS/merged" \
+  --int8-checkpoint "$ARTIFACTS/merged_w8a8" --calibration-jsonl "$DATA/sft_train.jsonl" \
+  --output-dir "$ARTIFACTS/benchmark" --concurrency 1 4 8 16
+```
+
+Omit `--calibration-jsonl` to reuse an existing INT8 export. Use `--precision fp16`
+on an FP16 host. For existing servers, use `--vllm-url` and `--int8-url` with the
+corresponding `--vllm-model` and `--int8-model` names. The two endpoints use the token
+from `--api-key-env` (default `VLLM_API_KEY`). Use `--skip-hf` for server-only runs
+and `--tokenizer` to supply exact tokenization for endpoints without usage counters.
+`build_vllm_serve_command()` can also target a prequantized bitsandbytes INT8 model,
+or select FP8 weights or KV cache for a separate experiment. [vLLM serve options](https://docs.vllm.ai/en/stable/cli/serve/)
+
+The benchmark applies the same prompts at each concurrency. Warmup sends up to four
+requests by default, then the timed run starts with all prompts. Prefix caching is
+enabled for managed vLLM; use `--disable-prefix-caching` for an uncached comparison.
+HF uses one native generation worker and includes time queued at that worker in
+request latency. vLLM TTFT measures the first visible SSE text. TPOT divides time from
+first text to stream completion by the number of output tokens after the first, with
+a denominator of at least one. Streams without usage use the tokenizer if configured
+and whitespace/CJK pieces otherwise. Format checks run on the measured responses
+after the timed load.
+
+`vllm_benchmark_report.md` and `.json` include TTFT P50/P95, TPOT P50, E2E P50/P95,
+output tokens/s, requests/s, and format pass rates for every backend and load.
+Matched-concurrency comparisons give throughput speedup, P95 latency reduction,
+the format pass-rate difference, and the P95 SLA verdict. The INT8 versus
+full-precision vLLM row measures format retention on the same held-out prompts.
+
+## Phase 7 Colab GPU run
+
+Open the [Phase 7 Colab runner](../../notebooks/alix_phase7_colab_gpu_runner.ipynb)
+in a Colab A100 or L4 runtime. Provide a Git URL/ref containing Phase 6 or a checkout
+in the notebook's Drive source directory. Run the eight Python cells in order.
+The runner builds and audits the HF dataset, trains the anchor and two SFT
+ablations, trains and merges DPO, evaluates all three policies, and runs the
+serving benchmark. L4 uses one-example training batches and 4-bit DPO with a frozen
+PEFT reference to fit the smaller device. A100 uses the Phase 5 merged-SFT reference
+config. W&B uses a Colab secret when available and writes offline logs otherwise.
+
+Drive stores datasets, checkpoints, reports, and logs under the run ID. After
+verifying the private `phase7_results_bundle.tar.gz`, the last cell releases the
+GPU by default. Set `AUTO_UNASSIGN_GPU = False` to retain the live runtime. The
+archive contains adapters, configuration, reports, votes when generated, and the
+blind key. Standalone model exports remain in the run's Drive checkpoint directory.

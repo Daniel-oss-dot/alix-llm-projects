@@ -169,9 +169,9 @@ def resolve_runtime_env(config: ExperimentConfig) -> RuntimeEnv:
     bf16 = device == "cuda" and torch.cuda.is_bf16_supported()
     fp16 = device == "cuda" and not bf16
     dtype = torch.bfloat16 if bf16 else torch.float16 if fp16 else torch.float32
-    report_to = (
-        ["wandb"] if config.use_wandb and os.environ.get("WANDB_API_KEY", "").strip() else "none"
-    )
+    wandb_mode = os.environ.get("WANDB_MODE", "").strip().lower()
+    wandb_enabled = wandb_mode == "offline" or bool(os.environ.get("WANDB_API_KEY", "").strip())
+    report_to = ["wandb"] if config.use_wandb and wandb_enabled else "none"
     quantization = None
     settings = config.quantization
     merge_sft = isinstance(config, DPOExperimentConfig) and config.reference_strategy == "merge_sft"

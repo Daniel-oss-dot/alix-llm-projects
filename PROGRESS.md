@@ -188,6 +188,34 @@ live cloud connectivity and Linux/GPU execution were not exercised.
 - CUDA quantization settings were exercised with mocks. Full 7B training,
   live W&B logging, and vLLM serving await hardware or service validation.
 
-## Later phases
+## Phase 6 — held-out evaluation and serving benchmark
 
-Feedback quality evaluation and vLLM serving benchmarks remain planned work.
+- [x] Base/SFT/DPO prediction generation and audited sample coverage with format comparisons.
+- [x] Randomized A/B review pack, private assignment key, and offline HTML vote workbench.
+- [x] Position-swapped DeepSeek judge and blinded vote scoring with 95% Wilson intervals.
+- [x] Native HF and OpenAI SSE streaming benchmarks with explicit warmup exclusion.
+- [x] W8A8 training-chat calibration and managed vLLM full-precision/INT8 serving with matched-load
+  latency, throughput, SLA and format retention comparisons.
+- [x] Evaluation and benchmark CLIs, execution guide, and Colab A100/L4 runner.
+- [x] Offline regression tests for both CLIs, evaluation, serving metrics, and notebook code cells.
+
+### Validation — 2026-12-13
+
+- `.venv/bin/pytest` passed all **307** tests, including the **282** Phase 0–5
+  tests and **25** Phase 6 cases. Both CLI subprocesses run outside the repository
+  and use offline data or mocked HTTP.
+- `.venv/bin/ruff check .` reported zero errors. The existing virtualenv was used
+  directly.
+- Both public review files passed the model-label leak check. The review
+  JavaScript also passed a keyboard voting, autosave, reload, and export smoke test.
+- The notebook passed the official NBFormat 4.5 schema check. All eight code
+  cells and both embedded Python subprocess commands passed AST parsing.
+  The results archive and GPU release guard were exercised with a mocked Colab
+  runtime. The repository source audit found no personal machine paths.
+- Full-size model results, live DeepSeek judgments, and GPU performance
+  measurements are pending Phase 7.
+
+## Phase 7 — live GPU results
+
+- [ ] Execute the Colab notebook with A100 or L4 and archive the measured results.
+- [ ] Complete human preference review and unblind votes.

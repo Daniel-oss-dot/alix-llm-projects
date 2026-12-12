@@ -10,6 +10,8 @@ reports. Phase 3 delivers FastAPI/SSE chat, a 300-item evaluation suite with jud
 and Bad Case attribution, plus Docker deployment. Phase 4 adds a reproducible
 feedback data pipeline for SFT, DPO, and held-out evaluation. Phase 5 adds
 completion-only LoRA/QLoRA training, SFT-referenced DPO, and merged-model export.
+Phase 6 adds held-out format scoring, blind preference review, serving benchmarks,
+and the Colab A100/L4 runner for Phase 7.
 
 ## Quick start
 
@@ -199,6 +201,28 @@ checkpoint and Phase 4 synthetic examples. The production configs target
 Qwen2.5-7B-Instruct. The project guide covers both DPO reference strategies, the
 six-run ablation, and single or batched inference. [Training and export guide](projects/feedback_finetune/README.md#two-stage-training-phase-5)
 
+## Feedback evaluation and serving (Phases 6–7)
+
+```sh
+.venv/bin/python scripts/run_feedback_eval.py run --help
+.venv/bin/python scripts/run_vllm_benchmark.py --help
+.venv/bin/pytest
+.venv/bin/ruff check .
+```
+
+Evaluate Base, SFT, and DPO on the same held-out feedback prompts. The evaluation
+exports format comparisons and an offline A/B workbench with vote downloads.
+A position-swapped DeepSeek judge is optional. The serving benchmark compares
+native HF, full-precision vLLM, and W8A8 INT8 at matched loads and measures
+format retention alongside latency and throughput.
+[Evaluation, benchmarking, and GPU instructions](projects/feedback_finetune/README.md#held-out-format-and-preference-evaluation-phase-6)
+
+The [Phase 7 Colab notebook](notebooks/alix_phase7_colab_gpu_runner.ipynb) automates
+the live GPU run, stores artifacts in Drive, and releases the runtime after
+archive verification. The Phase 6 validation uses offline fixtures, mocked
+endpoints, and a tiny native HF checkpoint. Production metrics come from the
+Phase 7 GPU run.
+
 ## Shared runtime
 
 ```python
@@ -236,4 +260,5 @@ closing an SDK client also closes an injected HTTP client.
 - [Phase 3 contract](specs/phase3_api_eval_and_delivery.md)
 - [Phase 4 contract](specs/phase4_feedback_data_engineering.md)
 - [Phase 5 contract](specs/phase5_sft_dpo_training.md)
+- [Phase 6 contract](specs/phase6_eval_benchmark_and_colab.md)
 - [Implementation progress](PROGRESS.md)
