@@ -318,8 +318,10 @@ serving benchmark. L4 uses one-example training batches and 4-bit DPO with a fro
 PEFT reference to fit the smaller device. A100 uses the Phase 5 merged-SFT reference
 config. W&B uses a Colab secret when available and writes offline logs otherwise.
 
-Drive stores datasets, checkpoints, reports, and logs under the run ID. After
-verifying the private `phase7_results_bundle.tar.gz`, the last cell releases the
-GPU by default. Set `AUTO_UNASSIGN_GPU = False` to retain the live runtime. The
-archive contains adapters, configuration, reports, votes when generated, and the
-blind key. Standalone model exports remain in the run's Drive checkpoint directory.
+Drive stores datasets, LoRA adapters, reports, and logs under the run ID. The
+HF cache and temporary merged/INT8 serving weights use the Colab local SSD at
+`/content/alix_runtime`; standalone exports are not retained in Drive. The runner
+verifies the private `phase7_results_bundle.tar.gz` on Drive before the last cell
+releases the GPU by default. Set `AUTO_UNASSIGN_GPU = False` to retain the live
+runtime. The archive contains adapters, configuration, reports, votes when
+generated, and the blind key.
