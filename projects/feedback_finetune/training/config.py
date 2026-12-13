@@ -9,12 +9,19 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 import torch
+import transformers
 import yaml
 from peft import LoraConfig, TaskType
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from transformers import BitsAndBytesConfig
 
 DEFAULT_MODEL = "Qwen/Qwen2.5-7B-Instruct"
+
+
+def pretrained_dtype_kwargs(dtype_value) -> dict:
+    if int(transformers.__version__.split(".")[0]) >= 5:
+        return {"dtype": dtype_value}
+    return {"torch_dtype": dtype_value}
 
 
 class Settings(BaseModel):

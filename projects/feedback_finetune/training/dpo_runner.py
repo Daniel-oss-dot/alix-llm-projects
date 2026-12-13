@@ -15,6 +15,7 @@ from .sft_runner import (
     _load_training_base,
     _run_metadata,
     _trainer_options,
+    _trainer_tokenizer_kwargs,
     _wandb_scope,
     _write_json,
 )
@@ -60,23 +61,25 @@ def run_dpo_experiment(
         base, sft_adapter, adapter_name="default", is_trainable=not merge_sft
     )
 
+    fields = DPOConfig.__dataclass_fields__
+    eval_strategy = "eval_strategy" if "eval_strategy" in fields else "evaluation_strategy"
     adapter_options = {}
     dpo_lora = None
     if merge_sft:
         model = model.merge_and_unload(safe_merge=True)
         dpo_lora = config.lora.to_peft_config()
-    elif {"model_adapter_name", "ref_adapter_name"} <= DPOConfig.__dataclass_fields__.keys():
+    elif {"model_adapter_name", "ref_adapter_name"} <= fields.keys():
         model.load_adapter(sft_adapter, adapter_name="ref", is_trainable=False)
         adapter_options.update(model_adapter_name="default", ref_adapter_name="ref")
-        if "force_use_ref_model" in DPOConfig.__dataclass_fields__:
+        if "force_use_ref_model" in fields:
             adapter_options["force_use_ref_model"] = False
     # TRL 1.20 creates a frozen "ref" copy of "default" for an existing PEFT model.
     args = DPOConfig(
-        **_trainer_options(config, runtime, output_dir),
+        **_trainer_options(config, runtime, output_dir, config_cls=DPOConfig),
         **adapter_options,
+        **{eval_strategy: "no"},
         beta=config.beta,
         loss_type=config.loss_type,
-        eval_strategy="no",
         save_strategy="no",
         logging_steps=10,
         logging_first_step=True,
@@ -88,7 +91,7 @@ def run_dpo_experiment(
             args=args,
             train_dataset=train_dataset,
             eval_dataset=eval_dataset,
-            processing_class=tokenizer,
+            **_trainer_tokenizer_kwargs(DPOTrainer, tokenizer),
             peft_config=dpo_lora,
         )
         _check_prepared_splits(trainer)

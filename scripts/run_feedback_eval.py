@@ -1,6 +1,7 @@
 """Generate held-out feedback, prepare a blind review pack, or score its votes."""
 
 import argparse
+import gc
 import json
 import os
 from collections.abc import Sequence
@@ -75,23 +76,32 @@ def _predictions(args, tag, records):
         )
     if not model and (not args.base_model or args.base_endpoint):
         raise ValueError(f"Provide --{tag}-model or a local --base-model for the {tag} adapter")
+    import torch
+
     from projects.feedback_finetune.training.inference import FeedbackGenerator
 
-    generator = FeedbackGenerator(
-        model or args.base_model,
-        adapter,
-        sft_adapter_path=args.dpo_sft_parent if tag == "dpo" else None,
-        torch_dtype=args.torch_dtype,
-        device=args.device,
-    )
-    return generate_predictions_via_api_or_local(
-        records,
-        tag,
-        args.output_dir,
-        generator=generator,
-        batch_size=args.batch_size,
-        max_tokens=args.max_tokens,
-    )
+    generator = None
+    try:
+        generator = FeedbackGenerator(
+            model or args.base_model,
+            adapter,
+            sft_adapter_path=args.dpo_sft_parent if tag == "dpo" else None,
+            torch_dtype=args.torch_dtype,
+            device=args.device,
+        )
+        return generate_predictions_via_api_or_local(
+            records,
+            tag,
+            args.output_dir,
+            generator=generator,
+            batch_size=args.batch_size,
+            max_tokens=args.max_tokens,
+        )
+    finally:
+        del generator
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
 
 def main(argv: Sequence[str] | None = None) -> int:

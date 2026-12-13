@@ -1,5 +1,6 @@
 """Completion-only supervised fine-tuning and sequential SFT ablations."""
 
+import inspect
 import json
 import math
 import os
@@ -8,6 +9,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import torch
+import transformers
 from peft import prepare_model_for_kbit_training
 from transformers import AutoModelForCausalLM, set_seed
 from trl import SFTConfig, SFTTrainer
@@ -17,6 +19,7 @@ from .config import (
     RuntimeEnv,
     SFTExperimentConfig,
     SweepMatrixConfig,
+    pretrained_dtype_kwargs,
     resolve_runtime_env,
 )
 from .inference import load_tokenizer
@@ -24,7 +27,7 @@ from .tokenization import load_sft_hf_dataset
 
 
 def _load_training_base(config: ExperimentConfig, runtime: RuntimeEnv, *, dtype=None):
-    options = {"dtype": dtype or runtime.dtype}
+    options = pretrained_dtype_kwargs(dtype or runtime.dtype)
     if runtime.quantization_config is not None:
         rank = int(os.environ.get("LOCAL_RANK", "-1"))
         options.update(
@@ -35,15 +38,19 @@ def _load_training_base(config: ExperimentConfig, runtime: RuntimeEnv, *, dtype=
     if runtime.quantization_config is not None:
         # TRL/Transformers enables checkpointing with its own selected settings.
         model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=False)
+        if config.gradient_checkpointing and hasattr(model, "enable_input_require_grads"):
+            model.enable_input_require_grads()
     return model
 
 
-def _trainer_options(config: ExperimentConfig, runtime: RuntimeEnv, output_dir: Path) -> dict:
-    return {
+def _trainer_options(
+    config: ExperimentConfig, runtime: RuntimeEnv, output_dir: Path, config_cls=SFTConfig
+) -> dict:
+    fields = config_cls.__dataclass_fields__
+    options = {
         **config.model_dump(
             include={
                 "run_name",
-                "max_length",
                 "num_train_epochs",
                 "max_steps",
                 "per_device_train_batch_size",
@@ -55,8 +62,6 @@ def _trainer_options(config: ExperimentConfig, runtime: RuntimeEnv, output_dir: 
             }
         ),
         "output_dir": str(output_dir),
-        "activation_checkpointing": config.gradient_checkpointing,
-        "warmup_steps": config.warmup_ratio,  # Transformers 5 interprets fractions as ratios.
         "bf16": runtime.bf16,
         "fp16": runtime.fp16,
         "use_cpu": runtime.device == "cpu",
@@ -64,6 +69,33 @@ def _trainer_options(config: ExperimentConfig, runtime: RuntimeEnv, output_dir: 
         "dataloader_pin_memory": runtime.device == "cuda",
         "disable_tqdm": True,
     }
+    checkpointing = (
+        "activation_checkpointing"
+        if "activation_checkpointing" in fields
+        else "gradient_checkpointing"
+    )
+    options[checkpointing] = config.gradient_checkpointing
+    checkpointing_kwargs = f"{checkpointing}_kwargs"
+    if config.gradient_checkpointing and checkpointing_kwargs in fields:
+        options[checkpointing_kwargs] = {"use_reentrant": False}
+
+    if "warmup_ratio" in fields and int(transformers.__version__.split(".")[0]) < 5:
+        options["warmup_ratio"] = config.warmup_ratio
+    else:
+        # Transformers 5 interprets fractional warmup_steps as a ratio.
+        options["warmup_steps"] = config.warmup_ratio
+
+    if "max_length" in fields:
+        options["max_length"] = config.max_length
+    elif "max_seq_length" in fields:
+        options["max_seq_length"] = config.max_length
+    return options
+
+
+def _trainer_tokenizer_kwargs(trainer_cls, tokenizer) -> dict:
+    parameters = inspect.signature(trainer_cls.__init__).parameters
+    key = "processing_class" if "processing_class" in parameters else "tokenizer"
+    return {key: tokenizer}
 
 
 def trainable_parameter_summary(model) -> dict:
@@ -135,6 +167,10 @@ def _write_json(path: Path, data: dict) -> None:
 def run_sft_experiment(
     config: SFTExperimentConfig, train_jsonl: Path, val_jsonl: Path, output_dir: Path
 ) -> dict:
+    fields = SFTConfig.__dataclass_fields__
+    if "completion_only_loss" not in fields:
+        raise RuntimeError("Install trl>=0.16.0 for conversational completion_only_loss")
+    eval_strategy = "eval_strategy" if "eval_strategy" in fields else "evaluation_strategy"
     output_dir = Path(output_dir)
     train_dataset = load_sft_hf_dataset(train_jsonl)
     eval_dataset = load_sft_hf_dataset(val_jsonl)
@@ -143,9 +179,9 @@ def run_sft_experiment(
     tokenizer = load_tokenizer(config.base_model_name_or_path)
     model = _load_training_base(config, runtime)
     args = SFTConfig(
-        **_trainer_options(config, runtime, output_dir),
+        **_trainer_options(config, runtime, output_dir, config_cls=SFTConfig),
+        **{eval_strategy: "steps"},
         completion_only_loss=config.completion_only_loss,
-        eval_strategy="steps",
         save_strategy="steps",
         logging_steps=config.logging_steps,
         eval_steps=config.eval_steps,
@@ -158,7 +194,7 @@ def run_sft_experiment(
             args=args,
             train_dataset=train_dataset,
             eval_dataset=eval_dataset,
-            processing_class=tokenizer,
+            **_trainer_tokenizer_kwargs(SFTTrainer, tokenizer),
             peft_config=config.lora.to_peft_config(),
         )
         _check_prepared_splits(trainer)

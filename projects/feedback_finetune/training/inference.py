@@ -11,6 +11,8 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from projects.feedback_finetune.data.models import Message
 
+from .config import pretrained_dtype_kwargs
+
 ADAPTER_LINEAGE_FILE = "feedback_adapter.json"
 
 
@@ -54,7 +56,9 @@ def _load_feedback_model(
     sft_parent: Path | None,
 ):
     # A DPO adapter trained on merged SFT weights must be attached after reconstructing them.
-    model = AutoModelForCausalLM.from_pretrained(base_model_path, dtype=torch_dtype)
+    model = AutoModelForCausalLM.from_pretrained(
+        base_model_path, **pretrained_dtype_kwargs(torch_dtype)
+    )
     if sft_parent is not None:
         model = PeftModel.from_pretrained(model, sft_parent).merge_and_unload(safe_merge=True)
     if adapter_path is not None:

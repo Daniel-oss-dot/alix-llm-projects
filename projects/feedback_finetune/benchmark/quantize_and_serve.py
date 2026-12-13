@@ -1,5 +1,6 @@
 """Build vLLM launch commands and calibrate a compressed W8A8 checkpoint."""
 
+import gc
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
@@ -85,11 +86,21 @@ def export_w8a8_int8_for_vllm(
     if output_dir.exists() and any(output_dir.iterdir()):
         raise ValueError("The INT8 export directory must be empty")
 
+    import torch
     from datasets import Dataset
     from llmcompressor import oneshot
-    from llmcompressor.modifiers.gptq import GPTQModifier
-    from llmcompressor.modifiers.transform.smoothquant import SmoothQuantModifier
     from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    from projects.feedback_finetune.training.config import pretrained_dtype_kwargs
+
+    try:
+        from llmcompressor.modifiers.quantization import GPTQModifier
+    except ImportError:
+        from llmcompressor.modifiers.gptq import GPTQModifier
+    try:
+        from llmcompressor.modifiers.smoothquant import SmoothQuantModifier
+    except ImportError:
+        from llmcompressor.modifiers.transform.smoothquant import SmoothQuantModifier
 
     tokenizer = AutoTokenizer.from_pretrained(model)
     dataset = Dataset.from_list(
@@ -106,7 +117,7 @@ def export_w8a8_int8_for_vllm(
         return tokenizer(chat, add_special_tokens=False, truncation=True, max_length=max_seq_length)
 
     dataset = dataset.map(tokenize, remove_columns=dataset.column_names)
-    weights = AutoModelForCausalLM.from_pretrained(model, dtype=torch_dtype)
+    weights = AutoModelForCausalLM.from_pretrained(model, **pretrained_dtype_kwargs(torch_dtype))
     oneshot(
         model=weights,
         processor=tokenizer,
@@ -124,4 +135,8 @@ def export_w8a8_int8_for_vllm(
         weights.save_pretrained(checkpoint, save_compressed=True)
         tokenizer.save_pretrained(checkpoint)
         checkpoint.replace(output_dir)
+    del weights
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
     return output_dir
