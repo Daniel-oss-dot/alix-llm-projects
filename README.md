@@ -219,9 +219,16 @@ format retention alongside latency and throughput.
 
 The [Phase 7 Colab notebook](notebooks/alix_phase7_colab_gpu_runner.ipynb) automates
 the live GPU run, stores artifacts in Drive, and releases the runtime after
-archive verification. The Phase 6 validation uses offline fixtures, mocked
-endpoints, and a tiny native HF checkpoint. Production metrics come from the
-Phase 7 GPU run.
+archive verification.
+
+Measured Phase 7 results ([full report](projects/feedback_finetune/RESULTS.md)):
+
+- Held-out format pass rate: Base 0%, SFT **99%**, DPO 97% (100 prompts).
+- Serving on A100: vLLM BF16 is **2.95x** HF native throughput at one request;
+  W8A8 INT8 adds **1.41x** over BF16 (1,915 output tok/s at 16 concurrent requests,
+  P95 2.07 s), with a 1–3 point format pass-rate drop.
+- DPO showed no measurable preference gain over SFT (5–5 with 90 ties); 82 of 100
+  outputs were identical. The report explains the cause and the planned fix.
 
 ## Shared runtime
 
@@ -261,4 +268,5 @@ closing an SDK client also closes an injected HTTP client.
 - [Phase 4 contract](specs/phase4_feedback_data_engineering.md)
 - [Phase 5 contract](specs/phase5_sft_dpo_training.md)
 - [Phase 6 contract](specs/phase6_eval_benchmark_and_colab.md)
+- [Phase 7 GPU results](projects/feedback_finetune/RESULTS.md)
 - [Implementation progress](PROGRESS.md)

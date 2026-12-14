@@ -217,5 +217,22 @@ live cloud connectivity and Linux/GPU execution were not exercised.
 
 ## Phase 7 — live GPU results
 
-- [ ] Execute the Colab notebook with A100 or L4 and archive the measured results.
-- [ ] Complete human preference review and unblind votes.
+- [x] Execute the Colab notebook (L4 training, A100 evaluation and serving) and archive results.
+- [x] Position-swapped DeepSeek judge over the 100 blinded DPO/SFT pairs.
+- [ ] Independent human preference review of the blinded pack.
+- [ ] Rebuild DPO with on-policy hard negatives (see RESULTS.md).
+
+### Validation — 2026-12-14
+
+- Three SFT runs and one DPO run completed; the results bundle passed manifest
+  and gzip CRC verification. Eval loss: anchor 0.0261, low LR 0.0345, rank 8 0.0277.
+- Held-out format pass rate: Base 0%, SFT 99%, DPO 97%.
+- vLLM on A100: BF16 2.95x HF at concurrency 1; W8A8 INT8 1.41x over BF16 at every
+  level, 1–3 point format drop, all runs under the 3 s P95 SLA.
+- Judge: DPO 5, SFT 5, ties 90 (Wilson 95% CI 23.7%–76.3%). 82 of 100 DPO outputs
+  are identical to SFT; rule-generated rejections were too easy (reward accuracy 1.0
+  from the first logs), so this DPO stage is a negative result.
+- Colab issues fixed along the way: Transformers 4/5 argument compatibility,
+  streamed subprocess logs, Drive FUSE corruption of the HF cache (moved to local
+  NVMe), and resumable runs through a fixed `RUN_ID`.
+- Details: [RESULTS.md](projects/feedback_finetune/RESULTS.md).
